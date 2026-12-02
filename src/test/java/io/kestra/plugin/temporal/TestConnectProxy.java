@@ -26,6 +26,7 @@ public final class TestConnectProxy implements Closeable {
     private final boolean closing;
     private final List<String> connectLines = new CopyOnWriteArrayList<>();
     private final AtomicInteger authenticatedConnects = new AtomicInteger();
+    private final AtomicInteger firstTunnelledByte = new AtomicInteger(-1);
 
     private TestConnectProxy(String expectedAuthorization, Integer refusalStatus, boolean silent, boolean closing) throws IOException {
         this.silent = silent;
@@ -65,6 +66,11 @@ public final class TestConnectProxy implements Closeable {
 
     public int authenticatedConnects() {
         return authenticatedConnects.get();
+    }
+
+    /** First byte the client sent inside the first tunnel, or -1 if none yet. */
+    public int firstTunnelledByte() {
+        return firstTunnelledByte.get();
     }
 
     @Override
@@ -122,6 +128,13 @@ public final class TestConnectProxy implements Closeable {
             var upstream = new Socket(target.substring(0, separator), Integer.parseInt(target.substring(separator + 1)));
             out.write("HTTP/1.1 200 Connection established\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
+            var first = in.read();
+            if (first == -1) {
+                upstream.close();
+                return;
+            }
+            firstTunnelledByte.compareAndSet(-1, first);
+            upstream.getOutputStream().write(first);
             pipe(in, upstream.getOutputStream());
             pipe(upstream.getInputStream(), out);
         } catch (IOException | InterruptedException ignored) {

@@ -57,7 +57,7 @@ proxy:
   password: "{{ secret('PROXY_PASSWORD') }}"   # optional, requires username
 ```
 
-`type: HTTP` must be set explicitly. TLS, mTLS and `apiKey` keep working inside the tunnel. An explicit `proxy` takes precedence over the JVM `https.proxyHost` / `https.proxyPort` settings.
+`type: HTTP` must be set explicitly. A `proxy` block with fields set but no `address` fails instead of connecting directly. TLS, mTLS and `apiKey` keep working inside the tunnel. An explicit `proxy` takes precedence over the JVM `https.proxyHost` / `https.proxyPort` settings.
 
 ## Example: trigger, signal, wait
 

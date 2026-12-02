@@ -121,6 +121,7 @@ public abstract class AbstractTemporalTask extends Task {
             Routes the gRPC connection through an HTTP proxy using the CONNECT method.
             Only `type: HTTP` is supported (the default type, `DIRECT`, and `SOCKS` are rejected);
             `address` and `port` are required, `username` and `password` are optional but must be set together.
+            A `proxy` block with any field set but no `address` is rejected rather than ignored.
             TLS, mTLS and `apiKey` authentication are applied inside the tunnel, so they keep working.
             When set, this proxy takes precedence over the JVM `https.proxyHost` / `https.proxyPort` settings.
             """
@@ -183,14 +184,19 @@ public abstract class AbstractTemporalTask extends Task {
         if (proxy == null) {
             return null;
         }
-        var rHost = runContext.render(proxy.getAddress()).as(String.class).orElse(null);
-        if (rHost == null) {
-            return null;
-        }
+        var rHost = runContext.render(proxy.getAddress()).as(String.class).filter(h -> !h.isBlank()).orElse(null);
         var rType = runContext.render(proxy.getType()).as(Proxy.Type.class).orElse(Proxy.Type.DIRECT);
         var rPort = runContext.render(proxy.getPort()).as(Integer.class).orElse(null);
         var rUsername = runContext.render(proxy.getUsername()).as(String.class).orElse(null);
         var rPassword = runContext.render(proxy.getPassword()).as(String.class).orElse(null);
+
+        if (rHost == null) {
+            // an empty block means no proxy; a partial one must not silently fall back to a direct connection
+            if (rType != Proxy.Type.DIRECT || rPort != null || rUsername != null || rPassword != null) {
+                throw new IllegalArgumentException("proxy.address is required when proxy is configured");
+            }
+            return null;
+        }
 
         if (rPort == null) {
             throw new IllegalArgumentException("A proxy port is required when a proxy address is set (proxy.port)");

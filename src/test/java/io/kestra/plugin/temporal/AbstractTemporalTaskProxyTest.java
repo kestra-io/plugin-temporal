@@ -27,6 +27,7 @@ class AbstractTemporalTaskProxyTest {
 
     private static final String USERNAME = "proxy-user";
     private static final String PASSWORD = "s3cr3t-proxy-pass";
+    private static final int TLS_HANDSHAKE_RECORD = 0x16;
 
     @Inject
     RunContextFactory runContextFactory;
@@ -118,6 +119,34 @@ class AbstractTemporalTaskProxyTest {
     }
 
     @Test
+    void tlsWithCustomCa_runsInsideTunnel() throws Exception {
+        try (var tls = TestTlsTerminator.inFrontOf(temporalServer.getPort())) {
+            var task = tlsTrigger(tls, null);
+
+            var output = task.run(runContextFactory.of());
+
+            assertThat(output.getRunId(), not(emptyString()));
+            assertThat(proxy.connectLines(), contains("CONNECT " + tls.getTarget() + " HTTP/1.1"));
+            assertThat(tls.handshakes(), is(1));
+            assertThat("tunnel must carry a TLS handshake record", proxy.firstTunnelledByte(), is(TLS_HANDSHAKE_RECORD));
+        }
+    }
+
+    @Test
+    void apiKeyOverTls_runsInsideTunnel() throws Exception {
+        try (var tls = TestTlsTerminator.inFrontOf(temporalServer.getPort())) {
+            var task = tlsTrigger(tls, "test-api-key");
+
+            var output = task.run(runContextFactory.of());
+
+            assertThat(output.getRunId(), not(emptyString()));
+            assertThat(proxy.authenticatedConnects(), is(1));
+            assertThat(tls.handshakes(), is(1));
+            assertThat("tunnel must carry a TLS handshake record", proxy.firstTunnelledByte(), is(TLS_HANDSHAKE_RECORD));
+        }
+    }
+
+    @Test
     void renderedProxyValues_runThroughProxy() throws Exception {
         var config = ProxyConfiguration.builder()
             .type(Property.ofExpression("{{ vars.proxyType }}"))
@@ -171,10 +200,26 @@ class AbstractTemporalTaskProxyTest {
     }
 
     @Test
-    void proxyWithoutAddress_isTreatedAsNoProxy() throws Exception {
+    void emptyProxyBlock_isTreatedAsNoProxy() throws Exception {
         var output = trigger(ProxyConfiguration.builder().build()).run(runContextFactory.of());
 
         assertThat(output.getRunId(), not(emptyString()));
+        assertThat(proxy.connectLines(), empty());
+    }
+
+    @Test
+    void partialProxyWithoutAddress_throwsIllegalArgument() {
+        var configs = new ProxyConfiguration[]{
+            ProxyConfiguration.builder().type(Property.ofValue(Proxy.Type.HTTP)).build(),
+            ProxyConfiguration.builder().port(Property.ofValue(3128)).build(),
+            ProxyConfiguration.builder().username(Property.ofValue(USERNAME)).password(Property.ofValue(PASSWORD)).build(),
+            ProxyConfiguration.builder().address(Property.ofValue(" ")).type(Property.ofValue(Proxy.Type.HTTP)).port(Property.ofValue(3128)).build()
+        };
+
+        for (var config : configs) {
+            var ex = assertThrows(IllegalArgumentException.class, () -> trigger(config).run(runContextFactory.of()));
+            assertThat(ex.getMessage(), containsString("proxy.address is required"));
+        }
         assertThat(proxy.connectLines(), empty());
     }
 
@@ -236,6 +281,21 @@ class AbstractTemporalTaskProxyTest {
             .taskQueue(Property.ofValue("proxy-queue"))
             .proxy(proxyConfiguration)
             .build();
+    }
+
+    private Trigger tlsTrigger(TestTlsTerminator tls, String apiKey) {
+        var builder = Trigger.builder()
+            .id("trigger-proxy-tls-" + UUID.randomUUID())
+            .type(Trigger.class.getName())
+            .endpoint(Property.ofValue(tls.getTarget()))
+            .caCert(Property.ofValue(tls.caCertPem()))
+            .workflowType(Property.ofValue("GreetingWorkflow"))
+            .taskQueue(Property.ofValue("proxy-queue"))
+            .proxy(proxyConfig("127.0.0.1", proxy.port(), USERNAME, PASSWORD));
+        if (apiKey != null) {
+            builder.apiKey(Property.ofValue(apiKey));
+        }
+        return builder.build();
     }
 
     private static ProxyConfiguration proxyConfig(String host, int port, String username, String password) {

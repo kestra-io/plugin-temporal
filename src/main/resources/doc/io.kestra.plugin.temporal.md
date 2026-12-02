@@ -16,7 +16,7 @@ Optionally set `caCert` (a PEM-encoded CA certificate) to verify the server cert
 
 ### Proxy
 
-Set the optional `proxy` property to reach Temporal through an HTTP proxy (HTTP CONNECT only, SOCKS is not supported). `type: HTTP`, `address` and `port` are required; `username` and `password` are optional but must be set together. TLS, mTLS and `apiKey` keep working inside the tunnel. An explicit `proxy` takes precedence over the JVM `https.proxyHost` / `https.proxyPort` settings.
+Set the optional `proxy` property to reach Temporal through an HTTP proxy (HTTP CONNECT only, SOCKS is not supported). `type: HTTP`, `address` and `port` are required; `username` and `password` are optional but must be set together; a `proxy` block with fields set but no `address` fails instead of connecting directly. TLS, mTLS and `apiKey` keep working inside the tunnel. An explicit `proxy` takes precedence over the JVM `https.proxyHost` / `https.proxyPort` settings.
 
 ```yaml
 proxy:
