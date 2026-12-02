@@ -63,6 +63,10 @@ public final class TemporalTestServer implements Closeable {
         return client;
     }
 
+    public int getPort() {
+        return port;
+    }
+
     public String getTarget() {
         return "127.0.0.1:" + port;
     }

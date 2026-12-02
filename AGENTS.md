@@ -27,7 +27,7 @@ Single-module plugin. Source packages under `io.kestra.plugin`:
 
 All tasks extend `AbstractTemporalTask` which handles gRPC connection and auth (API key + TLS for Temporal Cloud, or mTLS via PEM contents).
 
-The SDK version is `io.temporal:temporal-sdk:1.28.4` (latest version compatible with `protobuf-java:3.25.x` enforced by the Kestra platform BOM at version 1.3.13).
+The SDK version is `io.temporal:temporal-sdk:1.41.1`.
 
 ### Key Plugin Classes
 
@@ -79,8 +79,8 @@ plugin-temporal/
 
 ## Local rules
 
-- Temporal SDK version must stay compatible with the Kestra platform BOM's protobuf version.
-- Do not upgrade `temporal-sdk` beyond what works with `protobuf-java:3.25.x` without also bumping the Kestra platform version.
+- The build forces `protobuf-java` / `protobuf-java-util` to 4.36.2 at runtime (see `build.gradle`), because the gRPC dependencies are built against protobuf 4.x while the Kestra platform BOM pins 3.25.x.
+- Before upgrading `temporal-sdk`, check that its protobuf and gRPC versions still work with that forced version.
 
 ## References
 

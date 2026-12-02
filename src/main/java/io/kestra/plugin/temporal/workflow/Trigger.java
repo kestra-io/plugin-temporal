@@ -71,6 +71,29 @@ import java.util.UUID;
                     workflowType: "OrderWorkflow"
                     taskQueue: "order-queue"
                 """
+        ),
+        @Example(
+            title = "Trigger a workflow on Temporal Cloud through an authenticated HTTP proxy.",
+            full = true,
+            code = """
+                id: trigger_workflow_via_proxy
+                namespace: company.team
+
+                tasks:
+                  - id: start
+                    type: io.kestra.plugin.temporal.workflow.Trigger
+                    endpoint: "myns.tmprl.cloud:7233"
+                    namespace: "myns.accountId"
+                    apiKey: "{{ secret('TEMPORAL_API_KEY') }}"
+                    proxy:
+                      type: HTTP
+                      address: "proxy.company.com"
+                      port: 3128
+                      username: "{{ secret('PROXY_USERNAME') }}"
+                      password: "{{ secret('PROXY_PASSWORD') }}"
+                    workflowType: "OrderWorkflow"
+                    taskQueue: "order-queue"
+                """
         )
     }
 )
