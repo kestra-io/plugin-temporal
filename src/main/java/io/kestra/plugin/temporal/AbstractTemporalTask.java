@@ -1,5 +1,6 @@
 package io.kestra.plugin.temporal;
 
+import io.grpc.ConnectivityState;
 import io.grpc.HttpConnectProxiedSocketAddress;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -218,7 +219,7 @@ public abstract class AbstractTemporalTask extends Task {
         try {
             stubs.blockingStub().withDeadlineAfter(PROBE_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getSystemInfo(GetSystemInfoRequest.getDefaultInstance());
         } catch (StatusRuntimeException e) {
-            var failure = proxyFailure(e, rProxy, rEndpoint);
+            var failure = proxyFailure(stubs, e, rProxy, rEndpoint);
             if (failure != null) {
                 stubs.shutdownNow();
                 throw failure;
@@ -226,17 +227,24 @@ public abstract class AbstractTemporalTask extends Task {
         }
     }
 
-    private static IllegalStateException proxyFailure(StatusRuntimeException e, ProxySettings rProxy, String rEndpoint) {
+    private static IllegalStateException proxyFailure(WorkflowServiceStubs stubs, StatusRuntimeException e, ProxySettings rProxy, String rEndpoint) {
         var proxyName = rProxy.address().getHostString() + ":" + rProxy.address().getPort();
         Throwable unreachable = null;
         for (var cause = e.getCause(); cause != null; cause = cause.getCause()) {
             if (cause instanceof ProxyConnectException) {
                 var message = String.valueOf(cause.getMessage());
                 var marker = message.lastIndexOf("status: ");
-                if (marker < 0) {
+                if (marker < 0 && message.endsWith("timeout")) {
                     return proxyTimeout(proxyName, rEndpoint, e);
                 }
-                var status = message.substring(marker + "status: ".length()).trim();
+                if (marker < 0 && message.endsWith("disconnected")) {
+                    return new IllegalStateException(
+                        "Proxy " + proxyName + " closed the connection before answering the CONNECT request to "
+                            + rEndpoint + ". Check that the proxy address and port are correct.",
+                        e
+                    );
+                }
+                var status = marker >= 0 ? message.substring(marker + "status: ".length()).trim() : "unknown status";
                 if (status.startsWith("407")) {
                     return new IllegalStateException(
                         "Proxy " + proxyName + " rejected the credentials (407 Proxy Authentication Required). "
@@ -254,7 +262,9 @@ public abstract class AbstractTemporalTask extends Task {
                 unreachable = cause;
             }
         }
-        if (e.getStatus().getCode() == Status.Code.DEADLINE_EXCEEDED) {
+        // A READY channel means the tunnel is up and Temporal itself is slow: not a proxy problem.
+        if (e.getStatus().getCode() == Status.Code.DEADLINE_EXCEEDED
+            && stubs.getRawChannel().getState(false) != ConnectivityState.READY) {
             return proxyTimeout(proxyName, rEndpoint, e);
         }
         if (unreachable != null && e.getStatus().getCode() == Status.Code.UNAVAILABLE) {

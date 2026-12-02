@@ -103,6 +103,21 @@ class AbstractTemporalTaskProxyTest {
     }
 
     @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    void proxyClosesConnection_reportsClosedConnection() throws Exception {
+        try (var closing = TestConnectProxy.closingAfterConnect()) {
+            var task = trigger(proxyConfig("127.0.0.1", closing.port(), null, null));
+
+            var ex = assertThrows(IllegalStateException.class, () -> task.run(runContextFactory.of()));
+
+            assertThat(ex.getMessage(), allOf(
+                containsString("127.0.0.1:" + closing.port() + " closed the connection before answering"),
+                containsString(temporalServer.getTarget())
+            ));
+        }
+    }
+
+    @Test
     void renderedProxyValues_runThroughProxy() throws Exception {
         var config = ProxyConfiguration.builder()
             .type(Property.ofExpression("{{ vars.proxyType }}"))

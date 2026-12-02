@@ -23,11 +23,13 @@ public final class TestConnectProxy implements Closeable {
     private final String expectedAuthorization;
     private final Integer refusalStatus;
     private final boolean silent;
+    private final boolean closing;
     private final List<String> connectLines = new CopyOnWriteArrayList<>();
     private final AtomicInteger authenticatedConnects = new AtomicInteger();
 
-    private TestConnectProxy(String expectedAuthorization, Integer refusalStatus, boolean silent) throws IOException {
+    private TestConnectProxy(String expectedAuthorization, Integer refusalStatus, boolean silent, boolean closing) throws IOException {
         this.silent = silent;
+        this.closing = closing;
         this.expectedAuthorization = expectedAuthorization;
         this.refusalStatus = refusalStatus;
         this.serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
@@ -38,15 +40,19 @@ public final class TestConnectProxy implements Closeable {
 
     public static TestConnectProxy requiringCredentials(String username, String password) throws IOException {
         var token = Base64.getEncoder().encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
-        return new TestConnectProxy("Basic " + token, null, false);
+        return new TestConnectProxy("Basic " + token, null, false, false);
     }
 
     public static TestConnectProxy refusingWith(int status) throws IOException {
-        return new TestConnectProxy(null, status, false);
+        return new TestConnectProxy(null, status, false, false);
     }
 
     public static TestConnectProxy neverAnswering() throws IOException {
-        return new TestConnectProxy(null, null, true);
+        return new TestConnectProxy(null, null, true, false);
+    }
+
+    public static TestConnectProxy closingAfterConnect() throws IOException {
+        return new TestConnectProxy(null, null, false, true);
     }
 
     public int port() {
@@ -86,6 +92,10 @@ public final class TestConnectProxy implements Closeable {
             var lines = readHeaders(in).split("\r\n");
             connectLines.add(lines[0]);
 
+            if (closing) {
+                client.close();
+                return;
+            }
             if (silent) {
                 Thread.sleep(60_000);
                 return;
