@@ -79,8 +79,8 @@ plugin-temporal/
 
 ## Local rules
 
-- Temporal SDK version must stay compatible with the Kestra platform BOM's protobuf version.
-- Do not upgrade `temporal-sdk` beyond what works with `protobuf-java:3.25.x` without also bumping the Kestra platform version.
+- The build forces `protobuf-java` / `protobuf-java-util` to 4.36.2 at runtime (see `build.gradle`), because the gRPC dependencies are built against protobuf 4.x while the Kestra platform BOM pins 3.25.x.
+- Before upgrading `temporal-sdk`, check that its protobuf and gRPC versions still work with that forced version.
 
 ## References
 

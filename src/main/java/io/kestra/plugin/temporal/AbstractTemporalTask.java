@@ -34,6 +34,7 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.security.cert.CertificateFactory;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -52,6 +53,9 @@ import java.util.concurrent.TimeUnit;
 @Getter
 @NoArgsConstructor
 public abstract class AbstractTemporalTask extends Task {
+
+    // Well above a normal round trip, below the SDK's 10 s default so a silent proxy fails with a clear message.
+    private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(5);
 
     @Schema(
         title = "Temporal server endpoint",
@@ -212,7 +216,7 @@ public abstract class AbstractTemporalTask extends Task {
      */
     private static void probeThroughProxy(WorkflowServiceStubs stubs, ProxySettings rProxy, String rEndpoint) {
         try {
-            stubs.blockingStub().getSystemInfo(GetSystemInfoRequest.getDefaultInstance());
+            stubs.blockingStub().withDeadlineAfter(PROBE_TIMEOUT.toSeconds(), TimeUnit.SECONDS).getSystemInfo(GetSystemInfoRequest.getDefaultInstance());
         } catch (StatusRuntimeException e) {
             var failure = proxyFailure(e, rProxy, rEndpoint);
             if (failure != null) {
@@ -225,11 +229,14 @@ public abstract class AbstractTemporalTask extends Task {
     private static IllegalStateException proxyFailure(StatusRuntimeException e, ProxySettings rProxy, String rEndpoint) {
         var proxyName = rProxy.address().getHostString() + ":" + rProxy.address().getPort();
         Throwable unreachable = null;
-        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+        for (var cause = e.getCause(); cause != null; cause = cause.getCause()) {
             if (cause instanceof ProxyConnectException) {
                 var message = String.valueOf(cause.getMessage());
                 var marker = message.lastIndexOf("status: ");
-                var status = marker >= 0 ? message.substring(marker + "status: ".length()).trim() : "unknown status";
+                if (marker < 0) {
+                    return proxyTimeout(proxyName, rEndpoint, e);
+                }
+                var status = message.substring(marker + "status: ".length()).trim();
                 if (status.startsWith("407")) {
                     return new IllegalStateException(
                         "Proxy " + proxyName + " rejected the credentials (407 Proxy Authentication Required). "
@@ -247,6 +254,9 @@ public abstract class AbstractTemporalTask extends Task {
                 unreachable = cause;
             }
         }
+        if (e.getStatus().getCode() == Status.Code.DEADLINE_EXCEEDED) {
+            return proxyTimeout(proxyName, rEndpoint, e);
+        }
         if (unreachable != null && e.getStatus().getCode() == Status.Code.UNAVAILABLE) {
             return new IllegalStateException(
                 "Cannot connect to proxy " + proxyName + ": " + unreachable.getMessage() + ".",
@@ -254,6 +264,14 @@ public abstract class AbstractTemporalTask extends Task {
             );
         }
         return null;
+    }
+
+    private static IllegalStateException proxyTimeout(String proxyName, String rEndpoint, StatusRuntimeException e) {
+        return new IllegalStateException(
+            "Proxy " + proxyName + " did not answer the CONNECT request to " + rEndpoint + " within "
+                + PROBE_TIMEOUT.toSeconds() + "s. Check that the proxy address and port are correct.",
+            e
+        );
     }
 
     private WorkflowServiceStubsOptions buildStubsOptions(
@@ -339,6 +357,10 @@ public abstract class AbstractTemporalTask extends Task {
     }
 
     private record ProxySettings(InetSocketAddress address, @Nullable String username, @Nullable String password) {
+        @Override
+        public String toString() {
+            return "ProxySettings[address=" + address + ", hasCredentials=" + (username != null) + "]";
+        }
     }
 
     /**

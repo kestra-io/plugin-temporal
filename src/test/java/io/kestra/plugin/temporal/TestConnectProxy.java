@@ -22,10 +22,12 @@ public final class TestConnectProxy implements Closeable {
     private final ServerSocket serverSocket;
     private final String expectedAuthorization;
     private final Integer refusalStatus;
+    private final boolean silent;
     private final List<String> connectLines = new CopyOnWriteArrayList<>();
     private final AtomicInteger authenticatedConnects = new AtomicInteger();
 
-    private TestConnectProxy(String expectedAuthorization, Integer refusalStatus) throws IOException {
+    private TestConnectProxy(String expectedAuthorization, Integer refusalStatus, boolean silent) throws IOException {
+        this.silent = silent;
         this.expectedAuthorization = expectedAuthorization;
         this.refusalStatus = refusalStatus;
         this.serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
@@ -36,11 +38,15 @@ public final class TestConnectProxy implements Closeable {
 
     public static TestConnectProxy requiringCredentials(String username, String password) throws IOException {
         var token = Base64.getEncoder().encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
-        return new TestConnectProxy("Basic " + token, null);
+        return new TestConnectProxy("Basic " + token, null, false);
     }
 
     public static TestConnectProxy refusingWith(int status) throws IOException {
-        return new TestConnectProxy(null, status);
+        return new TestConnectProxy(null, status, false);
+    }
+
+    public static TestConnectProxy neverAnswering() throws IOException {
+        return new TestConnectProxy(null, null, true);
     }
 
     public int port() {
@@ -80,6 +86,11 @@ public final class TestConnectProxy implements Closeable {
             var lines = readHeaders(in).split("\r\n");
             connectLines.add(lines[0]);
 
+            if (silent) {
+                Thread.sleep(60_000);
+                return;
+            }
+
             if (refusalStatus != null) {
                 reject(client, out, refusalStatus + " Forbidden", "");
                 return;
@@ -103,7 +114,7 @@ public final class TestConnectProxy implements Closeable {
             out.flush();
             pipe(in, upstream.getOutputStream());
             pipe(upstream.getInputStream(), out);
-        } catch (IOException ignored) {
+        } catch (IOException | InterruptedException ignored) {
             // the client side going away is expected when a test ends
         }
     }

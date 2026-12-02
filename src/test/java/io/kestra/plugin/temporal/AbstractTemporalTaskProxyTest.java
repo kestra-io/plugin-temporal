@@ -9,11 +9,14 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
 import java.net.Proxy;
 import java.net.ServerSocket;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -82,6 +85,44 @@ class AbstractTemporalTaskProxyTest {
                 containsString("403")
             ));
         }
+    }
+
+    @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    void proxyNeverAnswers_reportsTimeout() throws Exception {
+        try (var silent = TestConnectProxy.neverAnswering()) {
+            var task = trigger(proxyConfig("127.0.0.1", silent.port(), null, null));
+
+            var ex = assertThrows(IllegalStateException.class, () -> task.run(runContextFactory.of()));
+
+            assertThat(ex.getMessage(), allOf(
+                containsString("127.0.0.1:" + silent.port() + " did not answer the CONNECT request"),
+                containsString(temporalServer.getTarget())
+            ));
+        }
+    }
+
+    @Test
+    void renderedProxyValues_runThroughProxy() throws Exception {
+        var config = ProxyConfiguration.builder()
+            .type(Property.ofExpression("{{ vars.proxyType }}"))
+            .address(Property.ofExpression("{{ vars.proxyHost }}"))
+            .port(Property.ofExpression("{{ vars.proxyPort }}"))
+            .username(Property.ofExpression("{{ vars.proxyUser }}"))
+            .password(Property.ofExpression("{{ vars.proxyPass }}"))
+            .build();
+        var runContext = runContextFactory.of(Map.of("vars", Map.of(
+            "proxyType", "HTTP",
+            "proxyHost", "127.0.0.1",
+            "proxyPort", String.valueOf(proxy.port()),
+            "proxyUser", USERNAME,
+            "proxyPass", PASSWORD
+        )));
+
+        var output = trigger(config).run(runContext);
+
+        assertThat(output.getRunId(), not(emptyString()));
+        assertThat(proxy.authenticatedConnects(), is(1));
     }
 
     @Test
