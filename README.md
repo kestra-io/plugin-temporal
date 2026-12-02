@@ -44,6 +44,21 @@ All tasks share common connection properties:
 
 `apiKey` and mTLS properties are mutually exclusive.
 
+## Proxy
+
+Set the optional `proxy` property to reach Temporal through an HTTP proxy (HTTP CONNECT; SOCKS is not supported):
+
+```yaml
+proxy:
+  type: HTTP
+  address: "proxy.company.com"
+  port: 3128
+  username: "{{ secret('PROXY_USERNAME') }}"   # optional, requires password
+  password: "{{ secret('PROXY_PASSWORD') }}"   # optional, requires username
+```
+
+`type: HTTP` must be set explicitly. TLS, mTLS and `apiKey` keep working inside the tunnel. An explicit `proxy` takes precedence over the JVM `https.proxyHost` / `https.proxyPort` settings.
+
 ## Example: trigger, signal, wait
 
 ```yaml

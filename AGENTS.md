@@ -27,7 +27,7 @@ Single-module plugin. Source packages under `io.kestra.plugin`:
 
 All tasks extend `AbstractTemporalTask` which handles gRPC connection and auth (API key + TLS for Temporal Cloud, or mTLS via PEM contents).
 
-The SDK version is `io.temporal:temporal-sdk:1.28.4` (latest version compatible with `protobuf-java:3.25.x` enforced by the Kestra platform BOM at version 1.3.13).
+The SDK version is `io.temporal:temporal-sdk:1.41.1`.
 
 ### Key Plugin Classes
 
