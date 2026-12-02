@@ -195,6 +195,9 @@ public abstract class AbstractTemporalTask extends Task {
         if (rPort == null) {
             throw new IllegalArgumentException("A proxy port is required when a proxy address is set (proxy.port)");
         }
+        if (rPort < 1 || rPort > 65535) {
+            throw new IllegalArgumentException("proxy.port must be between 1 and 65535 but was " + rPort);
+        }
         if (rType != Proxy.Type.HTTP) {
             throw new IllegalArgumentException("Only HTTP proxies are supported for Temporal (gRPC); set proxy.type: HTTP");
         }

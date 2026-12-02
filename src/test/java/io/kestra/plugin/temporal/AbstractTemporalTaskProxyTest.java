@@ -191,6 +191,16 @@ class AbstractTemporalTaskProxyTest {
     }
 
     @Test
+    void outOfRangePort_throwsIllegalArgument() {
+        var ex = assertThrows(
+            IllegalArgumentException.class,
+            () -> trigger(proxyConfig("127.0.0.1", 70000, null, null)).run(runContextFactory.of())
+        );
+
+        assertThat(ex.getMessage(), containsString("proxy.port must be between 1 and 65535"));
+    }
+
+    @Test
     void nonHttpType_throwsIllegalArgument() {
         var direct = ProxyConfiguration.builder()
             .address(Property.ofValue("127.0.0.1"))
